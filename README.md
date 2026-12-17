@@ -39,7 +39,7 @@ A program cannot change the folder of the shell that started it. `Q` therefore
 prints the folder under the cursor, and this function for zsh or bash goes there:
 
 ```sh
-k() { local dir; dir=$(command kraxl "$@") && [ -n "$dir" ] && cd "$dir"; }
+k() { local dir; dir=$(command kraxl "$@") || return; [ -z "$dir" ] || cd "$dir"; }
 ```
 
 ## Keys

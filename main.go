@@ -26,7 +26,7 @@ Options:
 q quits. Q quits and prints the folder under the cursor, so that a shell
 function can change into it:
 
-  k() { local dir; dir=$(command kraxl "$@") && [ -n "$dir" ] && cd "$dir"; }
+  k() { local dir; dir=$(command kraxl "$@") || return; [ -z "$dir" ] || cd "$dir"; }
 `
 
 func main() {
