@@ -16,9 +16,15 @@ A keyboard-driven tree file explorer for the terminal, in the spirit of
 
 ## Install
 
-Download the archive for your system from the
+With [Homebrew](https://brew.sh) on macOS or Linux:
+
+```sh
+brew install franzgollhammer/tap/kraxl
+```
+
+Without it, download the archive for your system from the
 [releases](https://github.com/franzgollhammer/kraxl/releases), check it against
-`checksums.txt` and put `kraxl` in your `PATH`. With Go installed:
+`checksums.txt` and put `kraxl` in your `PATH`. Or with Go:
 
 ```sh
 go install github.com/franzgollhammer/kraxl@latest
@@ -98,4 +104,12 @@ go vet ./...
 go test -race ./...
 ```
 
-A tag such as `v0.1.0` on `main` builds the binaries and publishes the release.
+### Release
+
+A tag such as `v0.1.0` on `main` builds the binaries and publishes the release. It
+also contains the formula `kraxl.rb`, which belongs into `Formula/` of
+[franzgollhammer/homebrew-tap](https://github.com/franzgollhammer/homebrew-tap):
+
+```sh
+gh release download v0.1.0 -R franzgollhammer/kraxl -p kraxl.rb -D Formula --clobber
+```
