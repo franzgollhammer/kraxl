@@ -40,6 +40,7 @@ type app struct {
 	marks  map[string]bool
 	clip   clipboard
 	prompt *prompt
+	paste  bool // the terminal is sending pasted text
 	search string
 	help   bool
 
@@ -96,10 +97,24 @@ func (a *app) event(ev tcell.Event) {
 		a.quit = true
 	case *tcell.EventResize:
 		a.screen.Sync()
+	case *tcell.EventPaste:
+		a.paste = ev.Start()
 	case *tcell.EventKey:
-		if ev.Pressed() {
+		switch {
+		case !ev.Pressed():
+		case a.paste:
+			a.pastedKey(ev)
+		default:
 			a.key(ev)
 		}
+	}
+}
+
+// pastedKey takes pasted characters as text only. They never act as commands
+// and never submit or confirm anything.
+func (a *app) pastedKey(ev *tcell.EventKey) {
+	if a.prompt != nil && !a.prompt.confirm && ev.Key() == tcell.KeyRune {
+		a.promptKey(ev)
 	}
 }
 
@@ -284,7 +299,7 @@ func (a *app) command(key string) {
 	case "x":
 		a.pick(true)
 	case "p":
-		a.paste()
+		a.pasteFiles()
 	case "d":
 		a.askTrash()
 	case "D":
@@ -417,7 +432,7 @@ func (a *app) askSearch() {
 	})
 	a.prompt.change = func(text string) {
 		a.search = text
-		a.cursor = start
+		a.moveTo(start) // the list may have become shorter meanwhile
 		a.find(start, 1)
 	}
 	a.prompt.cancel = func() {
@@ -458,10 +473,15 @@ func (a *app) toggleMark() {
 }
 
 // targets are the marked files, or else the file under the cursor. The root is
-// never one of them.
+// never one of them, nor a folder above it that was marked before the root
+// changed.
 func (a *app) targets() []string {
 	var paths []string
 	for path := range a.marks {
+		if strings.HasPrefix(a.tree.root.path+"/", path+"/") {
+			a.fail(fmt.Errorf("%s is marked and contains the top folder; Esc clears the marks", clean(filepath.Base(path))))
+			return nil
+		}
 		if exists(path) {
 			paths = append(paths, path)
 		}
@@ -629,7 +649,7 @@ func (a *app) askRemove(question, finished string, danger bool, remove func(stri
 // transfer is one file or folder to paste.
 type transfer struct{ src, dst string }
 
-func (a *app) paste() {
+func (a *app) pasteFiles() {
 	if len(a.clip.paths) == 0 {
 		a.say("Nothing to paste: press c to copy or x to cut first")
 		return

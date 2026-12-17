@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/clipperhouse/displaywidth"
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/color"
 )
@@ -150,7 +151,7 @@ func (a *app) drawRoot(width int) {
 		if a.icons {
 			branch = " \uf418" + branch
 		}
-		limit = max(limit-len([]rune(branch)), width/2)
+		limit = max(limit-displaywidth.String(branch), width/2)
 		a.put(limit, 0, width-1, branch, style(styleText.Foreground(magenta)))
 	}
 	a.put(1, 0, limit, shortHome(clean(a.tree.root.path)), style(styleFolder))
@@ -321,8 +322,14 @@ func (a *app) drawPrompt(y, width int) {
 		a.put(1, y-1, width, a.message+strings.Repeat(" ", width), styleError)
 	}
 
-	// Scroll long input, so the cursor stays visible.
-	start := max(p.pos-(width-x-2), 0)
+	// Scroll long input, so the text before the cursor stays visible.
+	start := p.pos
+	for room := width - x - 2; start > 0; start-- {
+		room -= displaywidth.Rune(p.text[start-1])
+		if room < 0 {
+			break
+		}
+	}
 	at := x
 	for i := start; i <= len(p.text); i++ {
 		if i == p.pos {

@@ -116,12 +116,13 @@ func (d *driver) screen() string {
 	width, height := d.app.screen.Size()
 	var b strings.Builder
 	for y := range height {
-		for x := range width {
-			text, _, _ := d.app.screen.Get(x, y)
+		for x := 0; x < width; {
+			text, _, cells := d.app.screen.Get(x, y)
 			if text == "" {
 				text = " "
 			}
 			b.WriteString(text)
+			x += max(cells, 1)
 		}
 		b.WriteByte('\n')
 	}
@@ -392,6 +393,55 @@ func TestUnsafeNamesAndSmallScreens(t *testing.T) {
 		d.app.screen.SetSize(size[0], size[1])
 		d.press("a", "some longer name", "<esc>", "?", "?", "G")
 	}
+}
+
+func TestPastedTextIsNoCommand(t *testing.T) {
+	d := start(t, "a", "b")
+	paste := func(text string) {
+		d.app.event(tcell.NewEventPaste(true))
+		d.press(text, "<enter>")
+		d.app.event(tcell.NewEventPaste(false))
+	}
+	paste("Dy")
+	d.press("D")
+	paste("y")
+	d.wantFiles("a", "b")
+	d.press("<esc>", "a")
+	paste("new/file")
+	d.wantFiles("a", "b")
+	d.wantScreen("new/file")
+	d.press("<enter>")
+	d.wantFiles("a", "b", "new/", "new/file")
+}
+
+func TestMarkedFolderThatBecameRoot(t *testing.T) {
+	d := start(t, "a/b/c")
+	d.press(" ")
+	d.goTo("a/b")
+	for range 2 {
+		d.press("+", "D")
+		d.wantScreen("a is marked and contains the top folder")
+		d.press("y")
+		d.wantFiles("a/", "a/b/", "a/b/c")
+	}
+}
+
+func TestSearchSurvivesShrinkingList(t *testing.T) {
+	d := start(t, "a", "b", "c", "d")
+	d.press("G", "/")
+	for _, name := range []string{"b", "c", "d"} {
+		must(t, os.Remove(filepath.Join(d.dir, name)))
+	}
+	d.app.tree.root.refresh(true)
+	d.app.rebuild()
+	d.press("zzz", "<enter>")
+	d.wantAt("a")
+}
+
+func TestLongWideInputStaysVisible(t *testing.T) {
+	d := start(t, "a")
+	d.press("a", strings.Repeat("世界", 40)+"ende")
+	d.wantScreen("世界ende")
 }
 
 func TestLongListScrolls(t *testing.T) {

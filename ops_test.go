@@ -205,6 +205,39 @@ func TestCopyRemovesPartialResult(t *testing.T) {
 	if exists(filepath.Join(dir, "dst")) {
 		t.Error("partial copy was left behind")
 	}
+
+	// A read-only folder that is already complete must go as well.
+	write(t, dir, "src/locked/file")
+	must(t, os.Chmod(filepath.Join(dir, "src/locked"), 0o555))
+	defer os.Chmod(filepath.Join(dir, "src/locked"), 0o755)
+	if _, err := copyTree(filepath.Join(dir, "src"), filepath.Join(dir, "dst")); err == nil {
+		t.Fatal("unreadable file was copied")
+	}
+	if exists(filepath.Join(dir, "dst")) {
+		t.Error("partial copy with a read-only folder was left behind")
+	}
+}
+
+func TestReservedRename(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "a", "b", "folder/x", "empty/")
+	in := func(name string) string { return filepath.Join(dir, name) }
+	for _, pair := range [][2]string{{"a", "b"}, {"a", "folder"}, {"folder", "empty"}, {"folder", "b"}} {
+		if err := reservedRename(in(pair[0]), in(pair[1])); !errors.Is(err, fs.ErrExist) {
+			t.Errorf("%v: %v", pair, err)
+		}
+	}
+	if content(t, in("b")) != "b" {
+		t.Error("existing file was replaced")
+	}
+	must(t, reservedRename(in("a"), in("c")))
+	must(t, reservedRename(in("folder"), in("moved")))
+	if content(t, in("c")) != "a" || content(t, in("moved/x")) != "folder/x" || exists(in("a")) {
+		t.Error("not renamed")
+	}
+	if err := reservedRename(in("c"), in("missing/c")); err == nil || !exists(in("c")) {
+		t.Errorf("rename into a missing folder: %v", err)
+	}
 }
 
 func TestCopySkipsSockets(t *testing.T) {
@@ -317,8 +350,10 @@ func TestTrashXDGRecordsOrigin(t *testing.T) {
 	if info != want {
 		t.Errorf("info file:\n%s", info)
 	}
-	if err := trashXDG(data, time.Now()); err == nil {
-		t.Error("the trash was moved into itself")
+	for _, path := range []string{data, data + "/Trash", data + "/Trash/files", data + "/Trash/info"} {
+		if err := trashXDG(path, time.Now()); err == nil {
+			t.Errorf("the trash was moved into itself: %s", path)
+		}
 	}
 	if err := trashXDG(filepath.Join(dir, "missing"), time.Now()); err == nil {
 		t.Error("no error for a missing file")

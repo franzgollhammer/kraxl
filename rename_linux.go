@@ -10,7 +10,7 @@ import (
 func renameExclusive(src, dst string) error {
 	err := unix.Renameat2(unix.AT_FDCWD, src, unix.AT_FDCWD, dst, unix.RENAME_NOREPLACE)
 	if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EINVAL) {
-		return checkedRename(src, dst)
+		return reservedRename(src, dst)
 	}
 	return err
 }

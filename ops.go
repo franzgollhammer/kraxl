@@ -129,17 +129,35 @@ func move(src, dst string) error {
 		return err
 	}
 	if skipped > 0 {
-		return fmt.Errorf("copied without %d special files, original kept", skipped)
+		return errors.Join(errors.New("contains sockets, pipes or devices, which cannot move to another disk"), discard(dst))
 	}
 	return os.RemoveAll(src)
 }
 
-// checkedRename is the fallback where the system cannot rename exclusively.
-func checkedRename(src, dst string) error {
-	if exists(dst) {
-		return fs.ErrExist
+// reservedRename is the fallback where the system cannot rename exclusively.
+// A folder never replaces anything that has content. For other files an empty
+// one, created exclusively, reserves the name, and the rename replaces that.
+func reservedRename(src, dst string) error {
+	info, err := os.Lstat(src)
+	if err != nil {
+		return err
 	}
-	return os.Rename(src, dst)
+	if info.IsDir() {
+		if exists(dst) {
+			return fs.ErrExist
+		}
+		return os.Rename(src, dst)
+	}
+	file, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	file.Close()
+	if err := os.Rename(src, dst); err != nil {
+		os.Remove(dst)
+		return err
+	}
+	return nil
 }
 
 // within reports whether dir is src or lies below it, with links resolved.
@@ -192,11 +210,15 @@ func copyDir(src, dst string, info fs.FileInfo) (skipped int, err error) {
 	if err := os.Mkdir(dst, 0o700); err != nil {
 		return 0, err
 	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, discard(dst))
+		}
+	}()
 	for _, entry := range entries {
 		n, err := copyTree(filepath.Join(src, entry.Name()), filepath.Join(dst, entry.Name()))
 		skipped += n
 		if err != nil {
-			os.RemoveAll(dst) // created above, so nothing else is lost
 			return skipped, err
 		}
 	}
@@ -204,6 +226,18 @@ func copyDir(src, dst string, info fs.FileInfo) (skipped int, err error) {
 		return skipped, err
 	}
 	return skipped, os.Chtimes(dst, info.ModTime(), info.ModTime())
+}
+
+// discard removes an incomplete copy, including folders that already got their
+// read-only permissions. It is only called for what copyTree created.
+func discard(path string) error {
+	filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			os.Chmod(path, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(path)
 }
 
 func copyFile(src, dst string, info fs.FileInfo) (err error) {

@@ -62,7 +62,7 @@ func trashXDG(path string, now time.Time) error {
 			return err
 		}
 	}
-	if within(path, files) {
+	if within(path, files) || within(path, info) {
 		return errors.New("contains the trash itself")
 	}
 	record := fmt.Sprintf("[Trash Info]\nPath=%s\nDeletionDate=%s\n",
@@ -87,8 +87,13 @@ func trashXDG(path string, now time.Time) error {
 		if err == nil {
 			return nil
 		}
-		os.Remove(infoPath)
-		if !errors.Is(err, errExists) {
+		taken := errors.Is(err, errExists)
+		// Between disks the trash may hold a complete copy although removing
+		// the original failed. That copy keeps its record.
+		if taken || !exists(filepath.Join(files, name)) {
+			os.Remove(infoPath)
+		}
+		if !taken {
 			return err
 		}
 	}
